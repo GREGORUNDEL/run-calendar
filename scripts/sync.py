@@ -64,14 +64,18 @@ def _request(method: str, path: str, *, headers: dict, params: dict | None = Non
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", "replace")[:300]
             if exc.code in (429, 500, 502, 503, 504) and attempt < 3:
-                time.sleep(5 * (attempt + 1))
+                time.sleep(10 * 2 ** attempt)  # 10, 20, 40 s
                 continue
-            raise SyncError(f"{method} {path} -> HTTP {exc.code}: {body}") from None
+            err = SyncError(f"{method} {path} -> HTTP {exc.code}: {body}")
+            err.temporary = exc.code in (429, 500, 502, 503, 504)
+            raise err from None
         except urllib.error.URLError as exc:
             if attempt < 3:
-                time.sleep(5 * (attempt + 1))
+                time.sleep(10 * 2 ** attempt)
                 continue
-            raise SyncError(f"{method} {path} -> {exc.reason}") from None
+            err = SyncError(f"{method} {path} -> {exc.reason}")
+            err.temporary = True
+            raise err from None
     raise SyncError(f"{method} {path} failed")
 
 
@@ -467,6 +471,10 @@ def main() -> int:
     try:
         sync(api_key, full=os.environ.get("FULL_SYNC", "").lower() == "true")
     except SyncError as exc:
+        if getattr(exc, "temporary", False):
+            # Garmin's servers are down for a moment: not our problem, try again on the next sync.
+            print(f"::warning::Garmin временно недоступен, синхронизация пропущена: {str(exc)[:200]}")
+            return 0
         print(f"::error::{exc}")
         return 1
     return 0
