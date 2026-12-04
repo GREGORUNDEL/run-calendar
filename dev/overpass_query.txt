@@ -1,0 +1,10 @@
+[out:json][timeout:120];
+way(around:{R},{LAT},{LON})[highway][highway!~"^(motorway|motorway_link|trunk|trunk_link|construction|proposed|raceway|bus_guideway|platform|corridor|elevator|abandoned|razed)$"]->.w;
+.w out body;
+node(w.w);
+out body;
+(
+  way(around:{R},{LAT},{LON})[~"^(landuse|natural|leisure)$"~"^(forest|wood|park|nature_reserve|meadow|grass|grassland|heath|scrub|farmland|orchard|village_green|recreation_ground|residential|commercial|industrial|retail|water)$"];
+  relation(around:{R},{LAT},{LON})[type=multipolygon][~"^(landuse|natural|leisure)$"~"^(forest|wood|park|nature_reserve|meadow|grass|grassland|heath|scrub|farmland|residential|commercial|industrial|retail|water)$"];
+);
+out geom;

@@ -1,0 +1,40 @@
+name: OSM fixture (dev)
+
+# Dev only: fetch public OpenStreetMap data around a public place for testing the route planner.
+on:
+  workflow_dispatch:
+    inputs:
+      lat: { description: "Latitude", required: true }
+      lon: { description: "Longitude", required: true }
+      r: { description: "Radius in meters", required: true, default: "4000" }
+      name: { description: "File name", required: true, default: "dronten" }
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: main }
+      - name: Fetch
+        env:
+          LAT: ${{ inputs.lat }}
+          LON: ${{ inputs.lon }}
+          R: ${{ inputs.r }}
+          NAME: ${{ inputs.name }}
+        run: |
+          case "$NAME" in *[!a-z0-9-]*) echo bad name; exit 1;; esac
+          q=$(sed -e "s/{R}/$R/g" -e "s/{LAT}/$LAT/g" -e "s/{LON}/$LON/g" dev/overpass_query.txt)
+          mkdir -p dev/fixtures
+          curl -sS --fail --retry 3 --max-time 180 -A "run-calendar-dev/1.0" --data-urlencode "data=$q" https://overpass-api.de/api/interpreter | gzip -9 > "dev/fixtures/$NAME.json.gz"
+          ls -la dev/fixtures
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dev/fixtures
+          git commit -m "Dev fixture: $NAME" || exit 0
+          git pull --rebase origin main
+          git push origin HEAD:main
