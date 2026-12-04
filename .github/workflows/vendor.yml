@@ -1,0 +1,36 @@
+name: Vendor Leaflet
+
+# One-off: copy Leaflet 1.9.4 into the site so the app doesn't depend on unpkg.
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+concurrency: { group: sync-and-deploy, cancel-in-progress: false }
+
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: main }
+      - name: Download and verify
+        run: |
+          set -euo pipefail
+          mkdir -p site/vendor/leaflet
+          cd site/vendor/leaflet
+          curl -fsSL https://unpkg.com/leaflet@1.9.4/dist/leaflet.js -o leaflet.js
+          curl -fsSL https://unpkg.com/leaflet@1.9.4/dist/leaflet.css -o leaflet.css
+          js=$(openssl dgst -sha256 -binary leaflet.js | base64)
+          css=$(openssl dgst -sha256 -binary leaflet.css | base64)
+          echo "js $js"; echo "css $css"
+          test "$js" = "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+          test "$css" = "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/vendor
+          git commit -m "Vendor Leaflet 1.9.4" || exit 0
+          git pull --rebase -X theirs origin main
+          git push origin HEAD:main
