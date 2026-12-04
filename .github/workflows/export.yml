@@ -1,0 +1,35 @@
+name: Export month
+
+# Manual: full Garmin data for one month's runs as a text file (downloadable artifact, not committed).
+on:
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "Month, YYYY-MM"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Export
+        env:
+          GARMIN_API_KEY: ${{ secrets.GARMIN_API_KEY }}
+          MONTH: ${{ inputs.month }}
+        run: |
+          pip install --quiet -r scripts/requirements.txt
+          python scripts/export_month.py "$MONTH" "runs-$MONTH.md"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runs-${{ inputs.month }}
+          path: runs-${{ inputs.month }}.md
+          retention-days: 3
