@@ -247,7 +247,64 @@
       grid.get(k).push(i);
     }
 
-    return { prefs, lat, lon, ntags, nKind, nPen, touchCar, eA, eB, eLen, eCost, eWay, ePaved, eGreen, eHead, ways, deg, adjN, adjE, grid, cell, n, m };
+    const gr = { prefs, lat, lon, ntags, nKind, nPen, touchCar, eA, eB, eLen, eCost, eWay, ePaved, eGreen, eHead, ways, deg, adjN, adjE, grid, cell, n, m };
+    buildStrokes(gr);
+    return gr;
+  }
+
+  // "Strokes": chains of edges that continue straight through nodes (deviation < 35°).
+  // A long stroke = a long straight-ish line you can run without turning.
+  function buildStrokes(g) {
+    const parent = new Int32Array(g.m);
+    for (let e = 0; e < g.m; e++) parent[e] = e;
+    const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    for (let v = 0; v < g.n; v++) {
+      const a = g.deg[v], b = g.deg[v + 1];
+      if (b - a < 2) continue;
+      const pairs = [];
+      for (let i = a; i < b; i++) {
+        for (let j = i + 1; j < b; j++) {
+          const e1 = g.adjE[i], e2 = g.adjE[j];
+          if (e1 === e2) continue;
+          let d = Math.abs(headFrom(g, e1, v) - headFrom(g, e2, v)) % 360; if (d > 180) d = 360 - d;
+          const dev = 180 - d;
+          if (dev < 35) pairs.push([dev, e1, e2]);
+        }
+      }
+      pairs.sort((x, y) => x[0] - y[0]);
+      const taken = new Set();
+      for (const [, e1, e2] of pairs) {
+        if (taken.has(e1) || taken.has(e2)) continue;
+        taken.add(e1); taken.add(e2);
+        parent[find(e1)] = find(e2);
+      }
+    }
+    const len = new Float64Array(g.m);
+    for (let e = 0; e < g.m; e++) len[find(e)] += g.eLen[e];
+    const sId = new Int32Array(g.m), sLen = new Float64Array(g.m);
+    for (let e = 0; e < g.m; e++) { sId[e] = find(e); sLen[e] = len[sId[e]]; }
+    g.sId = sId; g.sLen = sLen;
+  }
+
+  // Main street directions around a point (degrees, mod 90), strongest first.
+  function gridAngles(g, la, lo, radius) {
+    const bins = new Float64Array(30); // 3° bins over 0..90
+    for (let e = 0; e < g.m; e++) {
+      const a = g.eA[e];
+      if (Math.abs(g.lat[a] - la) > radius / 111000 || dist(la, lo, g.lat[a], g.lon[a]) > radius) continue;
+      if (g.sLen[e] < 150) continue;
+      const h = ((g.eHead[e] % 90) + 90) % 90;
+      bins[Math.floor(h / 3) % 30] += g.eLen[e] * Math.min(g.sLen[e], 1500);
+    }
+    const sm = bins.map((_, i) => bins[(i + 29) % 30] * 0.5 + bins[i] + bins[(i + 1) % 30] * 0.5);
+    const order = [...sm.keys()].sort((x, y) => sm[y] - sm[x]);
+    const out = [order[0] * 3 + 1.5];
+    for (const i of order) {
+      const ang = i * 3 + 1.5;
+      let d = Math.abs(ang - out[0]) % 90; d = Math.min(d, 90 - d);
+      if (d >= 15 && sm[i] > sm[order[0]] * 0.35) { out.push(ang); break; }
+    }
+    return out;
   }
 
   function nearestNode(g, la, lo, maxM = 600) {
@@ -294,6 +351,34 @@
     return best >= 0 ? best : nearestNode(g, la, lo, radius);
   }
 
+  // Corner of a rectangle-ish loop: a junction where two long straight lines meet.
+  function cornerWaypoint(g, la, lo, radius) {
+    let best = -1, bs = Infinity;
+    const cx = Math.floor(la / g.cell), cy = Math.floor(lo / g.cell);
+    const r = Math.ceil(radius / 200) + 1;
+    for (let x = cx - r; x <= cx + r; x++) {
+      for (let y = cy - r; y <= cy + r; y++) {
+        for (const i of g.grid.get(x + ':' + y) || []) {
+          const d = dist(la, lo, g.lat[i], g.lon[i]);
+          if (d > radius) continue;
+          const deg = g.deg[i + 1] - g.deg[i];
+          if (deg < 3) continue;
+          let L1 = 0, L2 = 0, s1 = -1, f = 0;
+          for (let j = g.deg[i]; j < g.deg[i + 1]; j++) {
+            const e = g.adjE[j], L = g.sLen[e], sid = g.sId[e];
+            f += g.eCost[e] / g.eLen[e];
+            if (sid === s1) continue;
+            if (L > L1) { L2 = L1; L1 = L; s1 = sid; } else if (L > L2) L2 = L;
+          }
+          const q = Math.min(1, L2 / 900);
+          const sc = d + 450 * (1 - q) + (f / deg - 1) * 250;
+          if (sc < bs) { bs = sc; best = i; }
+        }
+      }
+    }
+    return best >= 0 ? best : goodWaypoint(g, la, lo, radius);
+  }
+
   /* ---------------------------------------------------------------- shortest path */
   class Heap {
     constructor() { this.k = []; this.v = []; }
@@ -326,11 +411,14 @@
     const from = g.eA[eIn] === u ? g.eB[eIn] : g.eA[eIn];
     const hin = headFrom(g, eIn, from), hout = headFrom(g, eOut, u);
     let d = Math.abs(hout - hin) % 360; if (d > 180) d = 360 - d;
-    if (eIn === eOut) return 600;          // turning around on the spot
+    if (eIn === eOut) return 3000;         // turning around on the spot
     const junction = g.deg[u + 1] - g.deg[u] >= 3;
     if (!junction) return 0;               // a bend in the same path is free
-    return d < 30 ? 0 : d < 70 ? 18 : d < 120 ? 30 : 45;
+    if (d < 30) return 0;
+    const T = TUNE.turn;                   // cost of a turn in meters of running
+    return d < 60 ? T * 0.4 : d < 120 ? T : T * 1.3;
   }
+  const TUNE = { turn: 250, turnScore: 0.3, dirs: 4, rect: true, accept: 0.93 };
 
   // Edge-based Dijkstra (so turns can cost something). Returns { nodes, edges } or null.
   // used: Map edge -> times already used; those edges get more expensive (reuseMult × times).
@@ -392,43 +480,72 @@
     for (const v of path.nodes) pen += g.nPen[v];
     let repeat = 0;
     for (const [e, c] of counts) if (c > 1) repeat += g.eLen[e] * (c - 1);
-    return { len, cost, pen, repeat, counts };
+    let turns = 0;
+    for (let i = 1; i < path.edges.length; i++) if (turnCost(g, path.edges[i - 1], path.nodes[i], path.edges[i]) > 0) turns++;
+    return { len, cost, pen, repeat, counts, turns };
   }
 
-  function buildLoop(g, start, target, theta, prefs) {
-    let r = (target / (2 * Math.PI)) * 0.78;
+  // shape(scale) -> [[lat, lon], ...] corner targets (start excluded); scale 1 ≈ the target length.
+  function circleShape(g, start, target, theta) {
+    return (k) => {
+      const r = (target / (2 * Math.PI)) * 0.78 * k;
+      const [cLat, cLon] = offset(g.lat[start], g.lon[start], r * Math.sin(theta), r * Math.cos(theta));
+      const pts = [];
+      for (let i = 1; i <= 3; i++) {
+        const phi = theta + Math.PI + (i * Math.PI) / 2;
+        pts.push(offset(cLat, cLon, r * Math.sin(phi), r * Math.cos(phi)));
+      }
+      return { pts, snap: Math.max(300, r * 0.35), corner: false };
+    };
+  }
+  // Rectangle with the start in one corner, sides along the street grid.
+  function rectShape(g, start, target, angle, aspect) {
+    const u = rad(angle), v = rad(angle + 90);
+    return (k) => {
+      const P = (target / 1.12) * k;
+      const w = P / (2 * (1 + aspect)), h = w * aspect;
+      const la = g.lat[start], lo = g.lon[start];
+      const pts = [
+        offset(la, lo, w * Math.sin(u), w * Math.cos(u)),
+        offset(la, lo, w * Math.sin(u) + h * Math.sin(v), w * Math.cos(u) + h * Math.cos(v)),
+        offset(la, lo, h * Math.sin(v), h * Math.cos(v)),
+      ];
+      return { pts, snap: Math.max(250, Math.min(w, h) * 0.3), corner: true };
+    };
+  }
+
+  function buildLoop(g, start, target, shape, theta) {
+    let k = 1;
     let best = null;
     for (let iter = 0; iter < 5; iter++) {
-      const [cLat, cLon] = offset(g.lat[start], g.lon[start], r * Math.sin(theta), r * Math.cos(theta));
+      const sh = shape(k);
       const wps = [start];
       let ok = true;
-      for (let k = 1; k <= 3; k++) {
-        const phi = theta + Math.PI + (k * Math.PI) / 2;
-        const [wLat, wLon] = offset(cLat, cLon, r * Math.sin(phi), r * Math.cos(phi));
-        const w = goodWaypoint(g, wLat, wLon, Math.max(300, r * 0.35));
+      for (const [wLat, wLon] of sh.pts) {
+        const w = sh.corner ? cornerWaypoint(g, wLat, wLon, sh.snap) : goodWaypoint(g, wLat, wLon, sh.snap);
         if (w < 0) { ok = false; break; }
         wps.push(w);
       }
-      if (!ok) { r *= 0.8; continue; }
+      if (!ok) { k *= 0.8; continue; }
       wps.push(start);
       const used = new Map();
       const nodes = [start], edges = [];
-      for (let k = 0; k + 1 < wps.length; k++) {
-        if (wps[k] === wps[k + 1]) continue;
-        const seg = shortest(g, wps[k], wps[k + 1], used, 4, edges.length ? edges[edges.length - 1] : -1);
+      for (let i = 0; i + 1 < wps.length; i++) {
+        if (wps[i] === wps[i + 1]) continue;
+        const seg = shortest(g, wps[i], wps[i + 1], used, 4, edges.length ? edges[edges.length - 1] : -1);
         if (!seg) { ok = false; break; }
         for (const e of seg.edges) used.set(e, (used.get(e) || 0) + 1);
         nodes.push(...seg.nodes.slice(1)); edges.push(...seg.edges);
       }
-      if (!ok) { r *= 0.85; continue; }
+      if (!ok) { k *= 0.85; continue; }
       const path = { nodes, edges };
       const ev = evaluate(g, path, target);
       const cand = { path, ev, theta };
       // a loop that is a bit short can be topped up with a spur; a long one can't be shortened
       const err = (len) => (len > target ? (len - target) * 3 : target - len);
       if (!best || err(ev.len) < err(best.ev.len)) best = cand;
-      if (ev.len <= target + 80 && ev.len >= target * 0.93) break;
-      r *= Math.min(1.6, Math.max(0.6, (target * 0.97) / ev.len));
+      if (ev.len <= target + 80 && ev.len >= target * TUNE.accept) break;
+      k *= Math.min(1.6, Math.max(0.6, (target * 0.97) / ev.len));
     }
     return best;
   }
@@ -437,10 +554,11 @@
     const { len, cost, pen, repeat } = c.ev;
     const budget = prefs.repeatKm * 1000 * 2; // there and back
     return cost / len + pen / target
-      + 2.5 * Math.max(0, len - target - 100) / target
-      + 1.2 * Math.max(0, target - len - 100) / target
+      + 30 * Math.max(0, len - target - 100) / target
+      + 30 * Math.max(0, target - len - 100) / target
       + 4 * Math.max(0, repeat - budget) / target
-      + 0.15 * repeat / target;
+      + 0.15 * repeat / target
+      + TUNE.turnScore * c.ev.turns / (target / 1000);
   }
 
   // Add a short out-and-back to reach the target distance exactly.
@@ -451,16 +569,23 @@
     const onRoute = new Set(loop.path.edges);
     let best = null;
     // try every few nodes along the route
-    for (let i = 1; i < loop.path.nodes.length - 1; i += 3) {
+    const E0 = loop.path.edges;
+    for (let i = 1; i < loop.path.nodes.length - 1; i++) {
       const s = loop.path.nodes[i];
-      // DFS-ish walk away from the route along unused edges, accumulating length
-      const stack = [{ v: s, len: 0, cost: 0, nodes: [s], edges: [] }];
+      if (g.deg[s + 1] - g.deg[s] < 3) continue;
+      const eIn = E0[i - 1], eOut = E0[i];
+      // walk away from the route along unused edges, counting turns: a straight spur
+      // (e.g. running on past a corner and back) is the best one
+      const stack = [{ v: s, len: 0, cost: 0, turns: 0, nodes: [s], edges: [] }];
       let steps = 0;
-      while (stack.length && steps++ < 400) {
+      while (stack.length && steps++ < 300) {
         const cur = stack.pop();
         if (cur.len >= half - 25) {
           if (cur.len <= half + 40) {
-            const q = cur.cost / Math.max(1, cur.len);
+            const first = cur.edges[0], last = cur.edges[cur.edges.length - 1];
+            // turn off the route, the turns out (and the same back), turn back onto the route
+            const tc = turnCost(g, eIn, s, first) + 2 * cur.turns + turnCost(g, first, s, eOut);
+            const q = (2 * cur.cost + tc) / Math.max(1, cur.len) - turnCost(g, eIn, s, eOut) / Math.max(1, cur.len);
             if (!best || q < best.q) best = { q, i, nodes: cur.nodes, edges: cur.edges };
           }
           continue;
@@ -468,7 +593,9 @@
         for (let j = g.deg[cur.v]; j < g.deg[cur.v + 1]; j++) {
           const e = g.adjE[j], v = g.adjN[j];
           if (onRoute.has(e) || cur.edges.includes(e)) continue;
-          stack.push({ v, len: cur.len + g.eLen[e], cost: cur.cost + g.eCost[e] + g.nPen[v], nodes: cur.nodes.concat(v), edges: cur.edges.concat(e) });
+          const tc = cur.edges.length ? turnCost(g, cur.edges[cur.edges.length - 1], cur.v, e) : 0;
+          if (tc >= 3000) continue;
+          stack.push({ v, len: cur.len + g.eLen[e], cost: cur.cost + g.eCost[e] + g.nPen[v], turns: cur.turns + tc, nodes: cur.nodes.concat(v), edges: cur.edges.concat(e) });
         }
       }
     }
@@ -490,12 +617,29 @@
     const start = nearestNode(g, startLat, startLon, 400);
     if (start < 0) return { error: 'start' };
     const rnd = mulberry(opts.seed || 1);
-    const dirs = opts.directions || 10;
+    const shapes = [];
+    if (TUNE.rect) {
+      const angles = gridAngles(g, g.lat[start], g.lon[start], Math.max(1500, targetM * 0.3));
+      const aspects = [1, 1.6, 1 / 1.6];
+      angles.forEach((a0, ai) => {
+        for (let q = 0; q < 4; q++) {
+          for (const asp of ai === 0 ? aspects : [1]) {
+            // seed varies the rectangle slightly so "another variant" finds new ones
+            const jit = (rnd() - 0.5) * 0.25;
+            shapes.push([rectShape(g, start, targetM, a0 + q * 90, asp * (1 + jit)), rad(a0 + q * 90)]);
+          }
+        }
+      });
+    }
+    const dirs = opts.directions || TUNE.dirs;
     const base = rnd() * Math.PI * 2;
-    const cands = [];
     for (let k = 0; k < dirs; k++) {
       const theta = base + (2 * Math.PI * k) / dirs + (rnd() - 0.5) * 0.3;
-      const c = buildLoop(g, start, targetM, theta, prefs);
+      shapes.push([circleShape(g, start, targetM, theta), theta]);
+    }
+    const cands = [];
+    for (const [shape, theta] of shapes) {
+      const c = buildLoop(g, start, targetM, shape, theta);
       if (c) {
         const f = addSpur(g, c, targetM);
         f.score = scoreLoop(f, targetM, prefs);
@@ -642,7 +786,7 @@ out geom;`;
   // Radius of map data needed for a loop of this length.
   const dataRadius = (targetM) => Math.min(9000, Math.max(1800, targetM * 0.32 + 700));
 
-  const api = { DEFAULT_PREFS, buildGraph, planLoops, toGPX, turnText, overpassQuery, dataRadius, dist };
+  const api = { TUNE, DEFAULT_PREFS, buildGraph, planLoops, toGPX, turnText, overpassQuery, dataRadius, dist };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RouteCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

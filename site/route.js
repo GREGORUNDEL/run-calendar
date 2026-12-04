@@ -1,7 +1,7 @@
 /* Route planner tab: loop routes on OSM data, planned in a worker (route-worker.js + route-core.js).
    Relies on loadLeaflet() and haptic() from app.js. No start point is stored anywhere. */
 (() => {
-  const V = 1;
+  const V = 2;
   const $ = (id) => document.getElementById(id);
   const LS_KEY = 'runCalendar.route';
   const DEF = { km: 10, prefs: { nature: 0.3, surface: 0, avoidWaiting: true, avoidSteps: true, repeatKm: 1 } };

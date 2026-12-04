@@ -1,7 +1,7 @@
 /* Route planner worker: downloads OSM data from Overpass, builds the graph and plans loops,
    so the page stays responsive. Messages in: {id, type: 'plan', lat, lon, target, prefs, seed}.
    Messages out: {id, type: 'progress', text} and {id, type: 'result', ...} / {id, type: 'error', ...}. */
-importScripts('route-core.js?v=1');
+importScripts('route-core.js?v=2');
 
 const ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -65,7 +65,7 @@ self.onmessage = async (ev) => {
     await ensureArea(msg.lat, msg.lon, msg.target, report);
     report('Строю маршрут…');
     ensureGraph(msg.prefs);
-    const res = RouteCore.planLoops(graph, msg.lat, msg.lon, msg.target, { seed: msg.seed, directions: 10 });
+    const res = RouteCore.planLoops(graph, msg.lat, msg.lon, msg.target, { seed: msg.seed });
     if (res.error || !res.loops.length) {
       self.postMessage({ id: msg.id, type: 'error', reason: res.error === 'start' ? 'start' : 'none' });
       return;
