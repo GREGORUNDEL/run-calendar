@@ -277,10 +277,10 @@ function loadLeaflet() {
     leafletPromise = new Promise((resolve, reject) => {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      css.href = 'vendor/leaflet/leaflet.css';
       document.head.appendChild(css);
       const js = document.createElement('script');
-      js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      js.src = 'vendor/leaflet/leaflet.js';
       js.onload = () => resolve(window.L);
       js.onerror = () => { leafletPromise = null; reject(new Error('leaflet')); };
       document.head.appendChild(js);

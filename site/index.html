@@ -57,6 +57,104 @@
   </div>
 </div>
 
+<section class="route-view" id="routeView" hidden aria-label="Маршрут">
+  <div class="route-map" id="routeMap"></div>
+  <div class="route-top">
+    <h1>Маршрут</h1>
+    <div class="route-tools">
+      <button class="round-btn" id="rtLocate" aria-label="Старт от моего места">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10.5l7.5 2.9L13.4 21z" fill="currentColor"/></svg>
+      </button>
+      <button class="round-btn" id="rtSettingsBtn" aria-label="Настройки маршрута">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/><circle cx="15" cy="7" r="2.2" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="9" cy="17" r="2.2" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="route-panel" id="routePanel">
+    <div class="rp-plan" id="rpPlan">
+      <p class="rp-start" id="rpStart">Старт: ищу твоё место…</p>
+      <div class="rp-dist">
+        <button class="step" id="rpMinus" aria-label="Меньше на 0,5 км">−</button>
+        <output id="rpKm" aria-live="polite">10 км</output>
+        <button class="step" id="rpPlus" aria-label="Больше на 0,5 км">+</button>
+      </div>
+      <input type="range" id="rpRange" min="2" max="30" step="0.5" value="10" aria-label="Длина круга, км">
+      <button class="primary wide" id="rpBuild">Построить круг</button>
+    </div>
+    <div class="rp-result" id="rpResult" hidden>
+      <div class="rp-head">
+        <div>
+          <p class="rp-len" id="rpLen"></p>
+          <p class="rp-sub" id="rpSub"></p>
+        </div>
+        <button class="close-x" id="rpClose" aria-label="Убрать маршрут">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="rp-bar" id="rpBar" aria-hidden="true"></div>
+      <dl class="rp-stats" id="rpStats"></dl>
+      <div class="rp-actions">
+        <button class="ghost-btn" id="rpTurns">Повороты</button>
+        <button class="ghost-btn" id="rpOther">Другой вариант</button>
+        <button class="primary" id="rpGpx">GPX</button>
+      </div>
+    </div>
+    <p class="rp-status" id="rpStatus" role="status" hidden></p>
+  </div>
+</section>
+
+<nav class="tabs" id="tabs" aria-label="Разделы">
+  <button class="tab on" data-tab="calendar" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5" stroke="currentColor" stroke-width="1.9" fill="none"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+    <span>Календарь</span>
+  </button>
+  <button class="tab" data-tab="route">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c-2 0-3-1.3-3-2.8S4.2 13.5 6 13.5h12c1.8 0 3-1.3 3-2.8S19.8 8 18 8H9" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round"/><circle cx="6" cy="19" r="2.2" fill="currentColor"/><path d="M9 4.8 6 8l3 3.2" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>Маршрут</span>
+  </button>
+</nav>
+
+<div class="sheet-wrap" id="rtSettings" hidden>
+  <div class="scrim" data-close-rts></div>
+  <article class="sheet" role="dialog" aria-modal="true" aria-labelledby="rtsTitle">
+    <div class="grabber"></div>
+    <div class="sheet-head"><h2 id="rtsTitle">Какой круг</h2><button class="done" data-close-rts>Готово</button></div>
+    <div class="slider-field">
+      <div class="slider-ends"><span>город</span><span>природа</span></div>
+      <input type="range" id="rsNature" min="-1" max="1" step="0.1" aria-label="Город или природа">
+    </div>
+    <div class="slider-field">
+      <div class="slider-ends"><span>асфальт</span><span>грунт</span></div>
+      <input type="range" id="rsSurface" min="-1" max="1" step="0.1" aria-label="Асфальт или грунт">
+    </div>
+    <label class="switch-row">
+      <span><b>Меньше ожиданий на переходах</b><small>Обходить светофоры и переходы без приоритета, зебры — можно</small></span>
+      <input type="checkbox" switch id="rsWaiting">
+    </label>
+    <label class="switch-row">
+      <span><b>Без лестниц</b></span>
+      <input type="checkbox" switch id="rsSteps">
+    </label>
+    <div class="switch-row">
+      <span><b>Можно бежать туда-обратно</b><small>Сколько одного и того же пути допустимо в одну сторону</small></span>
+      <div class="mini-step">
+        <button class="step" id="rsRepMinus" aria-label="Меньше">−</button>
+        <output id="rsRep">1 км</output>
+        <button class="step" id="rsRepPlus" aria-label="Больше">+</button>
+      </div>
+    </div>
+  </article>
+</div>
+
+<div class="sheet-wrap" id="rtTurns" hidden>
+  <div class="scrim" data-close-rtt></div>
+  <article class="sheet turns-sheet" role="dialog" aria-modal="true" aria-labelledby="rttTitle">
+    <div class="grabber"></div>
+    <div class="sheet-head"><h2 id="rttTitle">Повороты</h2><button class="done" data-close-rtt>Готово</button></div>
+    <ol class="turn-list" id="turnList"></ol>
+  </article>
+</div>
+
 <div class="sheet-wrap" id="eventWrap" hidden>
   <div class="scrim" data-close-event></div>
   <article class="sheet" role="dialog" aria-modal="true" aria-labelledby="eventTitle">
@@ -98,5 +196,6 @@
 </div>
 
 <script src="app.js"></script>
+<script src="route.js"></script>
 </body>
 </html>
